@@ -1294,8 +1294,15 @@ class DeviceChannel:
     async def _run_asr_and_publish(self, pcm_data: bytes, audio_size: int) -> None:
         """后台执行 ASR，并将识别文本投递给 AgentLoop。"""
         t0 = time.monotonic()
+        detected_emotion = None
         try:
-            text = await self.asr.transcribe(pcm_data)
+            if hasattr(self.asr, "transcribe_with_metadata"):
+                asr_result = await self.asr.transcribe_with_metadata(pcm_data)
+                text = asr_result.text
+                detected_emotion = asr_result.emotion
+            else:
+                text = await self.asr.transcribe(pcm_data)
+                detected_emotion = getattr(self.asr, "last_emotion", None)
         except asyncio.CancelledError:
             logger.info("ASR 任务已取消")
             await self._send_display_update("已取消")
@@ -1338,8 +1345,8 @@ class DeviceChannel:
         }
         if isinstance(app_session_id, str) and app_session_id.startswith("app:"):
             meta["app_session_id"] = app_session_id
-        if self.asr.last_emotion:
-            meta["emotion"] = self.asr.last_emotion
+        if detected_emotion:
+            meta["emotion"] = detected_emotion
 
         await self.bus.publish_inbound(InboundMessage(
             channel=DEVICE_CHANNEL,

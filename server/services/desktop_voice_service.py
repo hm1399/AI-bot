@@ -834,8 +834,9 @@ class DesktopVoiceService:
             )
             if reply_language:
                 metadata["reply_language"] = reply_language
-            if self.asr.last_emotion:
-                metadata["emotion"] = self.asr.last_emotion
+            emotion = getattr(self, "_last_asr_emotion", None) or getattr(self.asr, "last_emotion", None)
+            if emotion:
+                metadata["emotion"] = emotion
 
             observer_result = await self._notify_event_observer(
                 "on_desktop_voice_transcript",
@@ -882,7 +883,18 @@ class DesktopVoiceService:
     async def _transcribe_with_timeout(self, pcm_data: bytes) -> str:
         if not self.asr:
             return ""
-        transcribe_task = asyncio.create_task(self.asr.transcribe(pcm_data))
+        self._last_asr_emotion = None
+
+        async def _run_asr() -> str:
+            if hasattr(self.asr, "transcribe_with_metadata"):
+                res = await self.asr.transcribe_with_metadata(pcm_data)
+                self._last_asr_emotion = res.emotion
+                return res.text
+            text = await self.asr.transcribe(pcm_data)
+            self._last_asr_emotion = getattr(self.asr, "last_emotion", None)
+            return text
+
+        transcribe_task = asyncio.create_task(_run_asr())
         try:
             done, pending = await asyncio.wait(
                 {transcribe_task},
