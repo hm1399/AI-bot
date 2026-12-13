@@ -658,7 +658,7 @@ class _Section extends StatelessWidget {
             ).textTheme.bodySmall?.copyWith(color: chrome.textTertiary),
           ),
           const SizedBox(height: LinearSpacing.md),
-          child,
+          Material(type: MaterialType.transparency, child: child),
         ],
       ),
     );

@@ -7,9 +7,9 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: AiBotApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI Bot Workspace'), findsOneWidget);
-    expect(find.text('Connect the operator console.'), findsOneWidget);
-    expect(find.text('Try Demo Mode'), findsOneWidget);
+    expect(find.text('Step 1'), findsOneWidget);
+    expect(find.text('Connect to Backend'), findsOneWidget);
     expect(find.text('Validate Connection'), findsOneWidget);
+    expect(find.text('Use HTTPS / WSS'), findsOneWidget);
   });
 }
