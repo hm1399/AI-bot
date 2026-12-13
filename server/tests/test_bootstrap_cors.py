@@ -12,7 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bootstrap import _CORS_ALLOW_HEADERS, _CORS_ALLOW_METHODS, create_http_app
+from bootstrap import (
+    _CORS_ALLOW_HEADERS,
+    _CORS_ALLOW_METHODS,
+    create_http_app,
+    resolve_agent_runtime_options,
+)
 from nanobot.agent.tools.registry import ToolRegistry
 
 
@@ -101,8 +106,11 @@ class BootstrapCorsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.middleware = self.app.middlewares[0]
 
-    async def test_preflight_requests_return_cors_headers(self) -> None:
-        request = SimpleNamespace(method="OPTIONS")
+    async def test_preflight_allows_loopback_origin_by_default(self) -> None:
+        request = SimpleNamespace(
+            method="OPTIONS",
+            headers={"Origin": "http://localhost:3000"},
+        )
 
         async def handler(_request) -> web.Response:
             raise AssertionError("OPTIONS should be handled by middleware")
@@ -110,7 +118,11 @@ class BootstrapCorsTests(unittest.IsolatedAsyncioTestCase):
         response = await self.middleware(request, handler)
 
         self.assertEqual(response.status, 204)
-        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Origin"],
+            "http://localhost:3000",
+        )
+        self.assertEqual(response.headers["Vary"], "Origin")
         self.assertEqual(
             response.headers["Access-Control-Allow-Headers"],
             _CORS_ALLOW_HEADERS,
@@ -120,8 +132,11 @@ class BootstrapCorsTests(unittest.IsolatedAsyncioTestCase):
             _CORS_ALLOW_METHODS,
         )
 
-    async def test_normal_responses_also_include_cors_headers(self) -> None:
-        request = SimpleNamespace(method="GET")
+    async def test_normal_responses_allow_loopback_ip_origin(self) -> None:
+        request = SimpleNamespace(
+            method="GET",
+            headers={"Origin": "http://127.0.0.1:8765"},
+        )
 
         async def handler(_request) -> web.Response:
             return web.json_response({"ok": True})
@@ -129,7 +144,63 @@ class BootstrapCorsTests(unittest.IsolatedAsyncioTestCase):
         response = await self.middleware(request, handler)
 
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Origin"],
+            "http://127.0.0.1:8765",
+        )
+        self.assertEqual(response.headers["Vary"], "Origin")
+
+    async def test_untrusted_external_origin_does_not_receive_cors_headers(self) -> None:
+        request = SimpleNamespace(
+            method="GET",
+            headers={"Origin": "https://evil.example"},
+        )
+
+        async def handler(_request) -> web.Response:
+            return web.json_response({"ok": True})
+
+        response = await self.middleware(request, handler)
+
+        self.assertEqual(response.status, 200)
+        self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+    async def test_explicit_cors_allowlist_and_wildcard_opt_in(self) -> None:
+        allowlist_app = create_http_app(
+            {
+                "app": {},
+                "server": {"cors_allowed_origins": ["https://console.example.com"]},
+            },
+            DummyBus(),
+            DummyAgent(),
+            DummyDeviceChannel(),
+            start_time=0,
+        )
+        allowlist_mw = allowlist_app.middlewares[0]
+
+        async def handler(_request) -> web.Response:
+            return web.json_response({"ok": True})
+
+        allowed_resp = await allowlist_mw(
+            SimpleNamespace(method="GET", headers={"Origin": "https://console.example.com"}),
+            handler,
+        )
+        self.assertEqual(
+            allowed_resp.headers["Access-Control-Allow-Origin"],
+            "https://console.example.com",
+        )
+
+        wildcard_app = create_http_app(
+            {"app": {}, "server": {"cors_allowed_origins": ["*"]}},
+            DummyBus(),
+            DummyAgent(),
+            DummyDeviceChannel(),
+            start_time=0,
+        )
+        wildcard_resp = await wildcard_app.middlewares[0](
+            SimpleNamespace(method="GET", headers={"Origin": "https://any.example"}),
+            handler,
+        )
+        self.assertEqual(wildcard_resp.headers["Access-Control-Allow-Origin"], "*")
 
     async def test_create_http_app_registers_computer_control_tool_when_service_is_present(self) -> None:
         agent = DummyAgentWithTools()
@@ -147,3 +218,16 @@ class BootstrapCorsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(agent.tools.has("computer_control"))
         self.assertIs(agent.computer_control_backend, service)
         self.assertIs(app["computer_control_service"], service)
+
+    def test_exec_tool_disabled_by_default_when_computer_control_is_enabled(self) -> None:
+        opts = resolve_agent_runtime_options({"computer_control": {"enabled": True}})
+        self.assertFalse(opts.exec_enabled)
+        self.assertTrue(opts.restrict_to_workspace)
+
+        explicit_opts = resolve_agent_runtime_options(
+            {
+                "computer_control": {"enabled": True},
+                "tools": {"exec": {"enabled": True}},
+            }
+        )
+        self.assertTrue(explicit_opts.exec_enabled)
