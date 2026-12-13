@@ -10,6 +10,8 @@ jobs:
   backend:
     name: Backend (Python)
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Hong_Kong
     defaults:
       run:
         working-directory: server
