@@ -446,6 +446,8 @@ List<Map<String, dynamic>> _collectMetadataScopes(
       'payload',
       'bundle',
       'resource',
+      'resource_ids',
+      'resourceIds',
       'resource_reference',
       'resourceReference',
       'confirmation',

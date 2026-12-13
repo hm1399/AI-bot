@@ -648,12 +648,15 @@ class _BackendStepCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: LinearSpacing.sm),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: secureConnection,
-            onChanged: onSecureChanged,
-            title: const Text('Use HTTPS / WSS'),
-            subtitle: const Text('Enable this when the backend uses HTTPS.'),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: secureConnection,
+              onChanged: onSecureChanged,
+              title: const Text('Use HTTPS / WSS'),
+              subtitle: const Text('Enable this when the backend uses HTTPS.'),
+            ),
           ),
           if (kIsWeb)
             Align(
