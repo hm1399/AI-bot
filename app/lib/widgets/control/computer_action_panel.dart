@@ -304,7 +304,7 @@ class _ActionComposer extends StatelessWidget {
         _QuickActionRow(
           controller: pathController,
           label: 'Open File / Folder',
-          hintText: '/Users/mandy/Desktop',
+          hintText: '~/Desktop',
           buttonText: 'Open',
           enabled: supports('open_path'),
           onPressed: onOpenPath,
