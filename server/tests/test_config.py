@@ -104,3 +104,27 @@ class ConfigValidationTests(unittest.TestCase):
                 errors = validate_config(cfg)
 
         self.assertFalse(any("provider_timeout_seconds" in err for err in errors))
+
+    def test_lite_mode_skips_heavy_voice_dependencies_when_disabled(self) -> None:
+        def fake_find_spec(name: str):
+            if name in {"funasr", "torch", "torchaudio", "sounddevice", "edge_tts", "miniaudio"}:
+                return None
+            return object()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            (tmp_path / "SOUL.md").write_text("# soul\n", encoding="utf-8")
+
+            with patch("config.WORKSPACE_DIR", tmp_path), patch(
+                "config.importlib.util.find_spec",
+                side_effect=fake_find_spec,
+            ):
+                errors = validate_config({
+                    "nanobot": {"api_key": "test-key"},
+                    "server": {"port": 8765},
+                    "asr": {"enabled": False},
+                    "tts": {"enabled": False},
+                    "desktop_voice": {"enable_local_microphone": False},
+                })
+
+        self.assertEqual(errors, [])

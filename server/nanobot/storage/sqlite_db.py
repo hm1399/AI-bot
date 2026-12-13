@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Sequence
 
 from nanobot.utils.helpers import ensure_dir
+
+_WAL_INIT_LOCK = threading.Lock()
+_WAL_INITIALIZED_PATHS: set[Path] = set()
 
 
 @dataclass(frozen=True)
@@ -20,17 +24,23 @@ class SQLiteConnectionFactory:
 
     def connect(self) -> sqlite3.Connection:
         ensure_dir(self.db_path.parent)
+        resolved = self.db_path.resolve()
         connection = sqlite3.connect(
             str(self.db_path),
             timeout=self.busy_timeout_ms / 1000,
             check_same_thread=False,
         )
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL;")
-        connection.execute("PRAGMA foreign_keys=ON;")
         connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms};")
+        connection.execute("PRAGMA foreign_keys=ON;")
         connection.execute("PRAGMA synchronous=NORMAL;")
         connection.execute("PRAGMA temp_store=MEMORY;")
+
+        if resolved not in _WAL_INITIALIZED_PATHS:
+            with _WAL_INIT_LOCK:
+                if resolved not in _WAL_INITIALIZED_PATHS:
+                    connection.execute("PRAGMA journal_mode=WAL;")
+                    _WAL_INITIALIZED_PATHS.add(resolved)
         return connection
 
     @contextmanager
