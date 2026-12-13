@@ -454,15 +454,23 @@ def create_device_channel(cfg: dict[str, Any], bus: MessageBus) -> tuple[DeviceC
     tts_cfg = cfg.get("tts", {})
     device_cfg = cfg.get("device", {})
 
-    asr_service = ASRService(
-        model=asr_cfg.get("model", "FunAudioLLM/SenseVoiceSmall"),
-        language=asr_cfg.get("language", "auto"),
-        device=asr_cfg.get("device", "cpu"),
-        use_vad=asr_cfg.get("use_vad", True),
-        use_itn=asr_cfg.get("use_itn", True),
+    asr_service = (
+        ASRService(
+            model=asr_cfg.get("model", "FunAudioLLM/SenseVoiceSmall"),
+            language=asr_cfg.get("language", "auto"),
+            device=asr_cfg.get("device", "cpu"),
+            use_vad=asr_cfg.get("use_vad", True),
+            use_itn=asr_cfg.get("use_itn", True),
+        )
+        if asr_cfg.get("enabled", True)
+        else None
     )
-    tts_service = TTSService(
-        voice=tts_cfg.get("voice", "en-US-AriaNeural"),
+    tts_service = (
+        TTSService(
+            voice=tts_cfg.get("voice", "en-US-AriaNeural"),
+        )
+        if tts_cfg.get("enabled", True)
+        else None
     )
     device_channel = DeviceChannel(
         bus,

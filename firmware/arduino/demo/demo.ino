@@ -1249,6 +1249,25 @@ void handleServerMessage(uint8_t* payload, size_t length) {
       faceSetWeather(lastStatusWeather.c_str());
     }
 
+  } else if (strcmp(type, "led_control") == 0) {
+    const char* hint = data["hint"] | "";
+    Serial.printf("[led_control] hint=%s\n", hint);
+    if (lightHardwareReady) {
+      if (data["enabled"].is<bool>()) {
+        ledEnabled = data["enabled"].as<bool>();
+      } else if (strcmp(hint, "off") == 0 || strcmp(hint, "idle") == 0) {
+        ledEnabled = false;
+      } else if (hint[0] != '\0') {
+        ledEnabled = true;
+      }
+      if (data["brightness"].is<int>()) {
+        ledBrightness = constrain(data["brightness"].as<int>(), 0, 100);
+        ledEnabled = ledBrightness > 0;
+      }
+      applyLightOutput();
+      sendDeviceStatus();
+    }
+
   } else if (strcmp(type, "device_command") == 0) {
     handleDeviceCommand(data);
 
@@ -1267,7 +1286,7 @@ void webSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
       wsConnected = false;
-      introSent = false;
+      // Preserve introSent across transient reconnects so we don't repeat spoken greetings
       voiceTouchActive = false;
       stopPlaybackWindow("websocket_disconnected");
       Serial.println("WebSocket disconnected");
@@ -1395,7 +1414,9 @@ void beginProvisionedWebSocket() {
   }
 #else
   if (currentConfig.secure) {
-    Serial.println("Secure WebSocket requested, but this build has no SSL support");
+    Serial.println("ERROR: Secure WebSocket (wss://) requested, but this build has no SSL support; refusing plaintext downgrade");
+    setFaceStatusHint("需要 WSS/SSL 固件");
+    return;
   }
   webSocket.begin(currentConfig.wsHost.c_str(), currentConfig.wsPort, wsPath.c_str());
 #endif
