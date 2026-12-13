@@ -39,6 +39,8 @@ jobs:
   flutter:
     name: App (Flutter)
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Hong_Kong
     defaults:
       run:
         working-directory: app
