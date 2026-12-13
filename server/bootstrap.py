@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import time
 import inspect
+from urllib.parse import urlparse
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
@@ -97,6 +98,7 @@ class ResolvedAgentRuntimeOptions:
     cron_enabled: bool
     cron_store_path: Path | None
     cron_service: Any | None
+    exec_enabled: bool = True
 
 
 class AppPlanningBackend:
@@ -336,6 +338,7 @@ def resolve_agent_runtime_options(cfg: dict[str, Any]) -> ResolvedAgentRuntimeOp
         cron_enabled=cron_enabled,
         cron_store_path=cron_store_path if cron_enabled else None,
         cron_service=cron_service,
+        exec_enabled=bool(exec_cfg.get("enabled", True)),
     )
 
 
@@ -429,6 +432,7 @@ def create_agent(
         session_manager=session_manager,
         mcp_servers=deepcopy(resolved_runtime.mcp_servers),
         planning_backend=resolved_planning_backend,
+        enable_exec_tool=resolved_runtime.exec_enabled,
     )
     return bus, agent
 
@@ -503,6 +507,24 @@ def create_http_app(
     """Create the aiohttp application and register routes."""
     from nanobot.agent.tools.computer_control import ComputerControlTool
 
+    allowed_cors_origins = get_server_config(cfg).get("cors_allowed_origins", [])
+
+    def _resolve_cors_origin(origin: str) -> str | None:
+        if "*" in allowed_cors_origins:
+            return "*"
+        if not origin:
+            return None
+        if origin in allowed_cors_origins:
+            return origin
+        parsed = urlparse(origin)
+        if parsed.scheme in {"http", "https"} and parsed.hostname in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }:
+            return origin
+        return None
+
     @web.middleware
     async def cors_middleware(
         request: web.Request,
@@ -516,9 +538,15 @@ def create_http_app(
             except web.HTTPException as exc:
                 response = exc
 
-        response.headers["Access-Control-Allow-Origin"] = "*"
-        response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
-        response.headers["Access-Control-Allow-Methods"] = _CORS_ALLOW_METHODS
+        headers = getattr(request, "headers", None) or {}
+        origin = str(headers.get("Origin", "") or "").strip()
+        allowed_origin = _resolve_cors_origin(origin)
+        if allowed_origin is not None:
+            response.headers["Access-Control-Allow-Origin"] = allowed_origin
+            if allowed_origin != "*":
+                response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
+            response.headers["Access-Control-Allow-Methods"] = _CORS_ALLOW_METHODS
         return response
 
     resolved_sessions = getattr(agent, "sessions", None)
@@ -710,13 +738,23 @@ def log_startup_summary(runtime: RuntimeComponents) -> None:
         "enabled" if runtime.config.get("computer_control", {}).get("enabled", False) else "disabled",
     )
     logger.info(
-        "  Agent Runtime: exec={}s | workspace_restricted={} | web_search={} | mcp={} | cron={}",
+        "  Agent Runtime: exec={} ({}s) | workspace_restricted={} | web_search={} | mcp={} | cron={}",
+        "enabled" if runtime.agent_runtime.exec_enabled else "disabled",
         getattr(runtime.agent_runtime.exec_config, "timeout", 60),
         runtime.agent_runtime.restrict_to_workspace,
         bool(runtime.agent_runtime.brave_api_key),
         bool(runtime.agent_runtime.mcp_servers),
         runtime.agent_runtime.cron_enabled,
     )
+    host = str(runtime.server_config.get("host", "127.0.0.1")).strip()
+    if host not in {"127.0.0.1", "localhost", "::1"} and (
+        not runtime.device_config.get("auth_token")
+        or not runtime.config.get("app", {}).get("auth_token")
+    ):
+        logger.warning(
+            "安全警告: server.host={} 已暴露到非本机网络，但 APP_AUTH_TOKEN 或 DEVICE_AUTH_TOKEN 未设置！请立即在 server/.env 配置鉴权令牌。",
+            host,
+        )
     wa_cfg = runtime.config.get("whatsapp", {})
     logger.info(
         "  WhatsApp: {}",

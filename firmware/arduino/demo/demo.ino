@@ -11,7 +11,7 @@
  * 6. 屏幕显示连接状态、AI 回复文字、播放状态
  *
  * 依赖库: TFT_eSPI, WebSocketsClient (arduinoWebSockets), ArduinoJson, ESP_I2S
- * 引脚: 见 CLAUDE.md 引脚分配表
+ * 引脚: 见 README.md 与 原理图设计/ 引脚分配说明
  */
 
 #include <Arduino.h>

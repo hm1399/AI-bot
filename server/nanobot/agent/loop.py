@@ -119,6 +119,7 @@ class AgentLoop:
         channels_config: ChannelsConfig | None = None,
         planning_backend: PlanningBackend | None = None,
         computer_control_backend: ComputerControlBackend | None = None,
+        enable_exec_tool: bool = True,
     ):
         from nanobot.config.schema import ExecToolConfig
         self.bus = bus
@@ -138,6 +139,7 @@ class AgentLoop:
         self.restrict_to_workspace = restrict_to_workspace
         self.planning_backend = planning_backend
         self.computer_control_backend = computer_control_backend
+        self.enable_exec_tool = enable_exec_tool
 
         self.context = ContextBuilder(workspace)
         self.sessions = session_manager or SessionManager(workspace)
@@ -174,12 +176,13 @@ class AgentLoop:
         allowed_dir = self.workspace if self.restrict_to_workspace else None
         for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
             self.tools.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
-        self.tools.register(ExecTool(
-            working_dir=str(self.workspace),
-            timeout=self.exec_config.timeout,
-            restrict_to_workspace=self.restrict_to_workspace,
-            path_append=self.exec_config.path_append,
-        ))
+        if self.enable_exec_tool:
+            self.tools.register(ExecTool(
+                working_dir=str(self.workspace),
+                timeout=self.exec_config.timeout,
+                restrict_to_workspace=self.restrict_to_workspace,
+                path_append=self.exec_config.path_append,
+            ))
         if self.computer_control_backend is not None:
             self.tools.register(ComputerControlTool(self.computer_control_backend))
         self.tools.register(WebSearchTool(api_key=self.brave_api_key, proxy=self.web_proxy))

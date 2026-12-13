@@ -1,7 +1,12 @@
 server:
-  host: 0.0.0.0
+  # Default to loopback for safety. When pairing an ESP32 over LAN, set host to
+  # 0.0.0.0 AND configure APP_AUTH_TOKEN / DEVICE_AUTH_TOKEN in server/.env.
+  host: 127.0.0.1
   port: 8765
   secure: false
+  # Empty list allows loopback origins only (localhost / 127.0.0.1 / [::1]).
+  # Add explicit browser origins if hosting a remote web UI.
+  cors_allowed_origins: []
 
 nanobot:
   model: x-ai/grok-4.1-fast
@@ -65,7 +70,7 @@ computer_control:
     enabled: false
     experimental_ui: false
     allowed_contacts:
-      - 张三
+      - Example Contact
 
 weather:
   api_key: ${OPENWEATHERMAP_API_KEY}
@@ -94,8 +99,12 @@ transport:
     app_realtime_lane: 64
 
 tools:
-  restrict_to_workspace: false
+  restrict_to_workspace: true
   exec:
+    # Disabled by default so host automation stays inside the audited
+    # computer_control allowlist & approval flow. Set true only if you
+    # intentionally want to expose raw shell execution to the agent.
+    enabled: false
     timeout: 60
     path_append: ""
   web:

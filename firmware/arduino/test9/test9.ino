@@ -5,8 +5,8 @@
 #include <HTTPClient.h>
 
 // ===== 修改为你的 WiFi 信息 =====
-const char* WIFI_SSID = "AAAAA";
-const char* WIFI_PASS = "92935903";
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 // ================================
 
 void setup() {
