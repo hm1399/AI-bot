@@ -97,9 +97,10 @@ def load_yaml_config() -> dict:
         cfg = yaml.safe_load(f) or {}
 
     server_cfg = cfg.setdefault("server", {})
-    server_cfg.setdefault("host", "0.0.0.0")
+    server_cfg.setdefault("host", "127.0.0.1")
     server_cfg.setdefault("port", 8765)
     server_cfg.setdefault("secure", False)
+    server_cfg.setdefault("cors_allowed_origins", [])
 
     # weather API key 环境变量覆盖
     weather_cfg = cfg.get("weather", {})
@@ -151,8 +152,9 @@ def load_yaml_config() -> dict:
     storage_cfg.setdefault("sqlite_path", str(WORKSPACE_DIR / "state.sqlite3"))
 
     tools_cfg = cfg.setdefault("tools", {})
-    tools_cfg.setdefault("restrict_to_workspace", False)
+    tools_cfg.setdefault("restrict_to_workspace", True)
     exec_cfg = tools_cfg.setdefault("exec", {})
+    exec_cfg.setdefault("enabled", not bool(computer_cfg.get("enabled", False)))
     exec_cfg.setdefault("timeout", DEFAULT_EXEC_TOOL_TIMEOUT_SECONDS)
     exec_cfg.setdefault("path_append", "")
     web_cfg = tools_cfg.setdefault("web", {})
@@ -266,9 +268,20 @@ def get_tools_config(cfg: dict) -> dict[str, Any]:
     except (TypeError, ValueError):
         exec_timeout = DEFAULT_EXEC_TOOL_TIMEOUT_SECONDS
 
+    computer_control_enabled = bool(
+        cfg.get("computer_control", {}).get("enabled", False)
+        if isinstance(cfg.get("computer_control", {}), dict)
+        else False
+    )
+    if "enabled" in exec_cfg:
+        exec_enabled = bool(exec_cfg.get("enabled"))
+    else:
+        exec_enabled = not computer_control_enabled
+
     return {
-        "restrict_to_workspace": bool(tools_cfg.get("restrict_to_workspace", False)),
+        "restrict_to_workspace": bool(tools_cfg.get("restrict_to_workspace", True)),
         "exec": {
+            "enabled": exec_enabled,
             "timeout": exec_timeout,
             "path_append": str(exec_cfg.get("path_append", "") or "").strip(),
         },
@@ -661,9 +674,16 @@ def validate_config(cfg: dict) -> list[str]:
 
 def get_server_config(cfg: dict) -> dict:
     """提取服务端配置（host, port 等）。"""
-    server = cfg.get("server", {})
+    server = cfg.get("server", {}) if isinstance(cfg.get("server", {}), dict) else {}
+    raw_origins = server.get("cors_allowed_origins", [])
+    cors_allowed_origins = [
+        str(origin).strip()
+        for origin in (raw_origins if isinstance(raw_origins, (list, tuple)) else [])
+        if str(origin).strip()
+    ]
     return {
-        "host": server.get("host", "0.0.0.0"),
+        "host": server.get("host", "127.0.0.1"),
         "port": server.get("port", 8765),
         "secure": server.get("secure", False),
+        "cors_allowed_origins": cors_allowed_origins,
     }

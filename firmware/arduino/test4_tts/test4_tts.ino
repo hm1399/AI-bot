@@ -15,8 +15,8 @@
 #include "Audio.h"
 
 // ===== WiFi 配置 =====
-const char* WIFI_SSID = "AAAAA";
-const char* WIFI_PASSWORD = "92935903";
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 // =====================
 
 // ===== I2S 引脚 (MAX98357A) =====
