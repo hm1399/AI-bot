@@ -1,0 +1,5 @@
+# Local ASR (SenseVoice / FunASR) and desktop microphone capture
+funasr>=1.0
+torch>=2.0
+torchaudio>=2.0
+sounddevice>=0.4
