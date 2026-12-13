@@ -1,0 +1,15 @@
+# Core backend, agent loop, planning/SQLite, and unit test dependencies
+aiohttp>=3.9
+litellm>=1.40
+pydantic>=2.0
+pydantic-settings>=2.0
+pyyaml>=6.0
+loguru>=0.7
+json-repair>=0.25
+eval-type-backport>=0.2
+numpy>=1.24
+
+# TTS & Channels
+edge-tts>=6.1
+miniaudio>=1.59
+websockets>=12.0

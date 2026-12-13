@@ -1,5 +1,7 @@
 # AI Desk Helper
 
+[![CI](https://github.com/hm1399/AI-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/hm1399/AI-bot/actions/workflows/ci.yml)
+
 AI-Bot is a hardware-plus-software desktop assistant built around an **ESP32-S3 device**, a **Python `aiohttp` backend**, and a **Flutter desktop control app**.
 
 Active runtime paths in this repository:
@@ -39,7 +41,7 @@ Async `aiohttp` backend providing:
 ### Firmware & Hardware (`firmware/`, `原理图设计/`, `硬件设计文件/`, `images/`)
 
 - `firmware/arduino/demo/`: active ESP32-S3 firmware with NVS transactional rollback (`device_config_store`), 5-second physical press authorization for USB CDC serial pairing (`serial_pairing`), dynamic-baseline capacitive touch debouncing/barge-in, and local avatar rendering (`face_display`)
-- `firmware/arduino/test*`: hardware bring-up and diagnostic sketches
+- `firmware/arduino/diagnostics/`: hardware bring-up and diagnostic sketches
 - Hardware design artifacts and visual records:
   - `原理图设计/` — module-by-module schematic guides
   - `硬件设计文件/` — EasyEDA Pro (`.epro2`) project and PCB files
@@ -111,7 +113,12 @@ cp server/.env.example server/.env
 cd server
 python3 -m venv .venv
 . .venv/bin/activate
+# Full installation (with local SenseVoice ASR & desktop mic)
 pip install -r requirements.txt
+
+# Or lightweight core-only install (tests / text-only mode with asr.enabled=false)
+pip install -r requirements-core.txt
+
 python main.py
 ```
 

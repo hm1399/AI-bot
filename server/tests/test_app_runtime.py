@@ -227,7 +227,28 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         self.bus.add_observer(self.service)
         self.headers = {"Authorization": "Bearer app-local-123"}
 
+    async def _attach_ws(self, ws: FakeWebSocket) -> None:
+        await self.service.realtime_hub.attach_client(
+            ws,
+            last_event_id=None,
+            replay_limit=0,
+        )
+        ws.sent.clear()
+
+    async def _flush_events(self) -> None:
+        for _ in range(50):
+            lanes = [
+                client.lane
+                for client in list(self.service.realtime_hub._event_fanout._clients.values())
+            ]
+            if all(len(lane._queue) == 0 and not getattr(lane, "_in_flight", False) for lane in lanes):
+                await asyncio.sleep(0.005)
+                if all(len(lane._queue) == 0 and not getattr(lane, "_in_flight", False) for lane in lanes):
+                    return
+            await asyncio.sleep(0.005)
+
     async def asyncTearDown(self) -> None:
+        await self.service.realtime_hub.close()
         self.tmpdir.cleanup()
 
     async def test_bootstrap_requires_auth_and_creates_default_session(self) -> None:
@@ -361,7 +382,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_post_message_scene_command_updates_session_without_queueing_task(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         response = await self.service.handle_post_message(
             FakeRequest(
@@ -391,6 +412,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.service.get_runtime_state()
         self.assertEqual(runtime["experience"]["active_scene_mode"], "meeting")
 
+        await self._flush_events()
         event_types = [event["event_type"] for event in ws.sent]
         self.assertIn("session.updated", event_types)
         self.assertIn("session.message.created", event_types)
@@ -399,7 +421,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_post_message_companion_mode_command_updates_persona_without_queueing_task(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         response = await self.service.handle_post_message(
             FakeRequest(
@@ -431,6 +453,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             "companion_warm",
         )
 
+        await self._flush_events()
         event_types = [event["event_type"] for event in ws.sent]
         self.assertIn("session.updated", event_types)
         self.assertIn("session.message.created", event_types)
@@ -460,7 +483,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_desktop_voice_transcript_persona_command_returns_direct_confirmation(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         result = await self.service.on_desktop_voice_transcript(
             transcript="切换人格为温暖陪伴",
@@ -491,6 +514,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             "companion_warm",
         )
 
+        await self._flush_events()
         event_types = [event["event_type"] for event in ws.sent]
         self.assertIn("desktop_voice.transcript", event_types)
         self.assertIn("session.updated", event_types)
@@ -514,7 +538,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_patch_session_archives_current_session_and_falls_back_to_other_active_session(self) -> None:
         self.service._ensure_app_session("app:main", title="主对话")
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         created = await self.service.handle_create_session(FakeRequest(
             headers=self.headers,
@@ -532,6 +556,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         archived_payload = json.loads(archived.text)["data"]
         self.assertTrue(archived_payload["archived"])
         self.assertEqual(self.service.get_active_app_session_id(), "app:main")
+        await self._flush_events()
         updated_sessions = [
             event["payload"]["session"]["session_id"]
             for event in ws.sent
@@ -646,7 +671,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_computer_state_and_action_routes_emit_runtime_events(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         state_response = await self.service.handle_computer_state(FakeRequest(headers=self.headers))
         self.assertEqual(state_response.status, 200)
@@ -667,6 +692,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(created_payload["status"], "completed")
         self.assertEqual(created_payload["result"]["opened"], "Safari")
 
+        await self._flush_events()
         event_types = [event["event_type"] for event in ws.sent]
         self.assertIn("computer.action.created", event_types)
         self.assertIn("computer.action.updated", event_types)
@@ -768,13 +794,13 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_event_resume_replays_missed_events_when_cursor_exists(self) -> None:
         first_ws = FakeWebSocket()
-        self.service._ws_clients.add(first_ws)
+        await self._attach_ws(first_ws)
         await self.bus.publish_inbound(
             InboundMessage(channel="app", sender_id="flutter", chat_id="main", content="第一条")
         )
-        self.service._ws_clients.clear()
+        await self.service.realtime_hub.detach_client(first_ws)
 
-        last_event_id = self.service._event_history[0]["event_id"]
+        last_event_id = self.service.realtime_hub._event_history[0]["event_id"]
         resumed_ws = FakeWebSocket()
         await self.service._attach_event_client(
             resumed_ws,
@@ -823,7 +849,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_set_calendar_summary_emits_changed_event(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         response = await self.service.handle_set_calendar_summary(FakeRequest(
             headers=self.headers,
@@ -835,7 +861,9 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             },
         ))
         self.assertEqual(response.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "calendar.summary.changed")
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["payload"]["next_event_title"], "晚间例会")
 
     async def test_creating_task_auto_recalculates_todo_summary(self) -> None:
@@ -882,18 +910,21 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_event_stream_model_receives_queue_progress_and_completion(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         msg = InboundMessage(channel="app", sender_id="flutter", chat_id="main", content="今天天气如何？")
         await self.bus.publish_inbound(msg)
 
+        await self._flush_events()
         self.assertEqual(
             [event["event_type"] for event in ws.sent[:2]],
             ["runtime.task.queue_changed", "session.message.created"],
         )
 
+        await self._flush_events()
         before = len(ws.sent)
         await self.service.on_task_started(msg=msg, session_key="app:main")
+        await self._flush_events()
         self.assertEqual(
             [event["event_type"] for event in ws.sent[before:before + 2]],
             ["runtime.task.current_changed", "runtime.task.queue_changed"],
@@ -946,7 +977,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_completed_session_message_event_keeps_source_metadata(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         await self.service.on_outbound_published(
             OutboundMessage(
@@ -968,6 +999,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+        await self._flush_events()
         completed_events = [
             event for event in ws.sent if event["event_type"] == "session.message.completed"
         ]
@@ -1126,7 +1158,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tasks_events_notifications_and_reminders_crud(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
 
         created_task = await self.service.handle_create_task(FakeRequest(
             headers=self.headers,
@@ -1135,6 +1167,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(created_task.status, 201)
         task_payload = json.loads(created_task.text)["data"]
         task_id = task_payload["task_id"]
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "task.created")
 
         filtered_tasks = await self.service.handle_list_tasks(FakeRequest(
@@ -1150,6 +1183,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             json_body={"completed": True},
         ))
         self.assertEqual(patched_task.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "task.updated")
 
         deleted_task = await self.service.handle_delete_task(FakeRequest(
@@ -1157,6 +1191,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             match_info={"task_id": task_id},
         ))
         self.assertEqual(deleted_task.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "task.deleted")
 
         created_event = await self.service.handle_create_event(FakeRequest(
@@ -1169,6 +1204,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.assertEqual(created_event.status, 201)
         event_id = json.loads(created_event.text)["data"]["event_id"]
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "event.created")
 
         patched_event = await self.service.handle_patch_event(FakeRequest(
@@ -1177,6 +1213,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             json_body={"location": "Meeting Room A"},
         ))
         self.assertEqual(patched_event.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "event.updated")
 
         reminder = await self.service.handle_create_reminder(FakeRequest(
@@ -1190,6 +1227,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.assertEqual(reminder.status, 201)
         reminder_id = json.loads(reminder.text)["data"]["reminder_id"]
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "reminder.created")
 
         reminder_list = await self.service.handle_list_reminders(FakeRequest(headers=self.headers))
@@ -1212,6 +1250,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             json_body={"read": True},
         ))
         self.assertEqual(patched_notification.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "notification.updated")
 
         cleared_notifications = await self.service.handle_read_all_notifications(FakeRequest(headers=self.headers))
@@ -1222,6 +1261,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             match_info={"event_id": event_id},
         ))
         self.assertEqual(deleted_event.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "event.deleted")
 
         deleted_reminder = await self.service.handle_delete_reminder(FakeRequest(
@@ -1229,6 +1269,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             match_info={"reminder_id": reminder_id},
         ))
         self.assertEqual(deleted_reminder.status, 200)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "reminder.deleted")
 
     async def test_patch_reminder_rejects_runtime_action_fields(self) -> None:
@@ -1270,7 +1311,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reminder_action_route_supports_snooze_and_complete(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
         now = datetime.now().astimezone().replace(microsecond=0)
         reminder_time = (now + timedelta(hours=1)).isoformat()
         snooze_until = (now + timedelta(hours=1, minutes=30)).isoformat()
@@ -1298,6 +1339,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         snoozed_payload = json.loads(snoozed.text)["data"]
         self.assertEqual(snoozed_payload["status"], "snoozed")
         self.assertEqual(snoozed_payload["snoozed_until"], snooze_until)
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "reminder.updated")
 
         completed = await self.service.handle_post_reminder_action(FakeRequest(
@@ -1309,11 +1351,12 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         completed_payload = json.loads(completed.text)["data"]
         self.assertEqual(completed_payload["status"], "completed")
         self.assertFalse(completed_payload["enabled"])
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "reminder.updated")
 
     async def test_create_planning_bundle_creates_linked_resources(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
         now = datetime.now().astimezone().replace(microsecond=0)
         event_start = (now + timedelta(hours=2)).isoformat()
         event_end = (now + timedelta(hours=3)).isoformat()
@@ -1368,6 +1411,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["events"][0]["linked_task_id"], payload["tasks"][0]["task_id"])
         self.assertEqual(payload["reminders"][0]["linked_event_id"], payload["events"][0]["event_id"])
         self.assertEqual(payload["reminders"][0]["status"], "scheduled")
+        await self._flush_events()
         self.assertEqual(
             [event["event_type"] for event in ws.sent[-3:]],
             ["task.created", "event.created", "reminder.created"],
@@ -1461,7 +1505,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
                 if item["surface"] == surface
             ]
 
-        self.service.planning_projection_service.build_timeline = fake_build_timeline
+        self.service.planning_runtime_service.planning_projection_service.build_timeline = fake_build_timeline
 
         response = await self.service.handle_planning_timeline(FakeRequest(
             headers=self.headers,
@@ -1486,7 +1530,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             captured["target_date"] = target_date
             return [{"title": "Legacy timeline"}]
 
-        self.service.planning_projection_service.build_timeline = fake_build_timeline
+        self.service.planning_runtime_service.planning_projection_service.build_timeline = fake_build_timeline
 
         response = await self.service.handle_planning_timeline(FakeRequest(
             headers=self.headers,
@@ -1762,7 +1806,7 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_device_command_update_event_exposes_snapshot(self) -> None:
         ws = FakeWebSocket()
-        self.service._ws_clients.add(ws)
+        await self._attach_ws(ws)
         self.device._snapshot["controls"]["volume"] = 80
         self.device._snapshot["last_command"] = {
             "command_id": "cmd_srv_001",
@@ -1787,7 +1831,9 @@ class AppRuntimeApiTests(unittest.IsolatedAsyncioTestCase):
             snapshot=self.device.get_snapshot(),
         )
 
+        await self._flush_events()
         self.assertEqual(ws.sent[-1]["event_type"], "device.command.updated")
+        await self._flush_events()
         self.assertEqual(
             ws.sent[-1]["payload"]["device"]["controls"]["volume"],
             80,

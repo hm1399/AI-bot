@@ -647,15 +647,24 @@ def validate_config(cfg: dict) -> list[str]:
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                     errors.append(f"transport.{section}.{key} 必须是大于 0 的整数")
 
-    # 运行时依赖检查（在真正实例化服务前先给出明确错误）
-    dependency_requirements = [
-        ("numpy", "ASR 依赖缺失：请安装 numpy"),
-        ("funasr", "ASR 依赖缺失：请安装 funasr"),
-        ("torch", "ASR 依赖缺失：请安装 torch"),
-        ("torchaudio", "ASR 依赖缺失：请安装 torchaudio"),
-        ("edge_tts", "TTS 依赖缺失：请安装 edge-tts"),
-        ("miniaudio", "TTS 依赖缺失：请安装 miniaudio"),
-    ]
+    # 运行时依赖检查（按模块开关按需校验，支持关闭语音走纯文本/CI 轻量模式）
+    dependency_requirements: list[tuple[str, str]] = []
+    if cfg.get("asr", {}).get("enabled", True):
+        dependency_requirements.extend(
+            [
+                ("numpy", "ASR 依赖缺失：请安装 numpy"),
+                ("funasr", "ASR 依赖缺失：请安装 funasr"),
+                ("torch", "ASR 依赖缺失：请安装 torch"),
+                ("torchaudio", "ASR 依赖缺失：请安装 torchaudio"),
+            ]
+        )
+    if cfg.get("tts", {}).get("enabled", True):
+        dependency_requirements.extend(
+            [
+                ("edge_tts", "TTS 依赖缺失：请安装 edge-tts"),
+                ("miniaudio", "TTS 依赖缺失：请安装 miniaudio"),
+            ]
+        )
     if cfg.get("whatsapp", {}).get("enabled", False):
         dependency_requirements.append(
             ("websockets", "WhatsApp 通道依赖缺失：请安装 websockets")
