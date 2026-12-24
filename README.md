@@ -38,15 +38,13 @@ Async `aiohttp` backend providing:
 - Allowlisted, risk-tiered host computer control with human-in-the-loop confirmation
 - Optional weather, web search, MCP server wiring, cron scheduler, and WhatsApp bridge
 
-### Firmware & Hardware (`firmware/`, `原理图设计/`, `硬件设计文件/`, `images/`)
+### Firmware & Hardware (`firmware/`, `硬件设计文件/`, `images/`)
 
 - `firmware/arduino/demo/`: active ESP32-S3 firmware with NVS transactional rollback (`device_config_store`), 5-second physical press authorization for USB CDC serial pairing (`serial_pairing`), dynamic-baseline capacitive touch debouncing/barge-in, and local avatar rendering (`face_display`)
 - `firmware/arduino/diagnostics/`: hardware bring-up and diagnostic sketches
 - Hardware design artifacts and visual records:
-  - `原理图设计/` — module-by-module schematic guides
-  - `硬件设计文件/` — EasyEDA Pro (`.epro2`) project and PCB files
-  - `元件资料区/` — component datasheets
-  - `images/` — schematic diagrams (`原理图v1.0/`, `原理图v2.0/`), PCB routing layouts (`布线v1.0/`, `布线v2.0/`), and board soldering photos (`焊板/`)
+  - `硬件设计文件/` — EasyEDA Pro (`.epro2`) schematic & PCB project files
+  - `images/` — v2.0 schematic diagrams (`原理图v2.0/`), PCB routing layouts (`布线v2.0/`), and board soldering photos (`焊板/`)
 
 ## System Architecture
 
@@ -81,8 +79,7 @@ Flutter app (app/)
 | `server/` | Python `aiohttp` backend, agent runtime, voice pipeline, and APIs |
 | `firmware/` | ESP32-S3 demo firmware and hardware bring-up diagnostics |
 | `manager.sh` | macOS local dev, service management, and build script |
-| `原理图设计/`, `硬件设计文件/`, `元件资料区/`, `images/` | Hardware schematics, EasyEDA PCB files, datasheets, and PCB/board images |
-| `CHANGELOG.md` | Project engineering log |
+| `硬件设计文件/`, `images/` | EasyEDA Pro PCB files, v2.0 schematics, PCB layouts, and soldered board photos |
 
 ## Security & Runtime Defaults
 
